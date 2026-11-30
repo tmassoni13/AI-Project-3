@@ -7,6 +7,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from pathlib import Path
+from functools import lru_cache
 from typing import Protocol
 
 from .game import Board, COLS, CONNECT, EMPTY, PLAYER_ONE, PLAYER_TWO, ROWS
@@ -111,6 +112,7 @@ class AlphaBetaAgent:
         return value
 
 
+@lru_cache(maxsize=16384)
 def _heuristic(board: Board, player: int) -> int:
     score = 3 * sum(board.at(row, COLS // 2) == player for row in range(ROWS))
     windows: list[tuple[int, ...]] = []
@@ -145,12 +147,16 @@ class QLearningAgent:
     rng: random.Random = field(default_factory=random.Random)
     q: dict[str, float] = field(default_factory=dict)
 
-    def _state(self, board: Board, player: int) -> tuple[str, bool]:
-        normal = board.normalized(player)
-        mirrored = board.mirrored().normalized(player)
+    @staticmethod
+    @lru_cache(maxsize=32768)
+    def _state(board: Board, player: int) -> tuple[str, bool]:
+        if player not in (PLAYER_ONE, PLAYER_TWO):
+            raise ValueError("player must be 1 or -1")
+        digits = ("1", "2", "0") if player == PLAYER_ONE else ("1", "0", "2")
+        normal = "".join(map(digits.__getitem__, board.cells))
+        mirrored = "".join(normal[i:i + COLS][::-1] for i in range(0, len(normal), COLS))
         use_mirror = mirrored < normal
-        canonical = mirrored if use_mirror else normal
-        return "".join(str(value + 1) for value in canonical), use_mirror
+        return (mirrored if use_mirror else normal), use_mirror
 
     def _key(self, board: Board, player: int, action: int) -> str:
         state, mirrored = self._state(board, player)
@@ -213,4 +219,3 @@ class QLearningAgent:
             rng=random.Random(seed),
             q={key: float(value) for key, value in payload["q"].items()},
         )
-
