@@ -6,7 +6,7 @@ are +1 and -1. Immutability makes states safe dictionary keys for search and RL.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterable
 
 ROWS = 6
@@ -15,17 +15,25 @@ CONNECT = 4
 EMPTY = 0
 PLAYER_ONE = 1
 PLAYER_TWO = -1
+# Each row has one padding bit to prevent wraparound when testing lines.
+_CELL_BITS = tuple(1 << ((COLS + 1) * row + col) for row in range(ROWS) for col in range(COLS))
+_WIN_SHIFTS = (1, COLS + 1, COLS, COLS + 2)
 
 
 @dataclass(frozen=True, slots=True)
 class Board:
     cells: tuple[int, ...] = (EMPTY,) * (ROWS * COLS)
 
+    _one: int = field(init=False, repr=False, compare=False)
+    _two: int = field(init=False, repr=False, compare=False)
+
     def __post_init__(self) -> None:
         if len(self.cells) != ROWS * COLS:
             raise ValueError(f"board requires {ROWS * COLS} cells")
         if any(cell not in (EMPTY, PLAYER_ONE, PLAYER_TWO) for cell in self.cells):
             raise ValueError("cells must be -1, 0, or 1")
+        object.__setattr__(self, "_one", sum(bit for piece, bit in zip(self.cells, _CELL_BITS) if piece == PLAYER_ONE))
+        object.__setattr__(self, "_two", sum(bit for piece, bit in zip(self.cells, _CELL_BITS) if piece == PLAYER_TWO))
 
     @staticmethod
     def from_rows(rows_top_to_bottom: Iterable[Iterable[int]]) -> "Board":
@@ -48,27 +56,33 @@ class Board:
         for row in range(ROWS):
             index = row * COLS + column
             if self.cells[index] == EMPTY:
-                updated = list(self.cells)
-                updated[index] = player
-                return Board(tuple(updated))
+                result = object.__new__(Board)
+                bit = _CELL_BITS[index]
+                object.__setattr__(result, "cells", self.cells[:index] + (player,) + self.cells[index + 1:])
+                object.__setattr__(result, "_one", self._one | bit if player == PLAYER_ONE else self._one)
+                object.__setattr__(result, "_two", self._two | bit if player == PLAYER_TWO else self._two)
+                return result
         raise ValueError(f"column {column} is full")
 
     def winner(self) -> int:
-        directions = ((1, 0), (0, 1), (1, 1), (1, -1))
+        winners = []
+        for player, bits in ((PLAYER_ONE, self._one), (PLAYER_TWO, self._two)):
+            for shift in _WIN_SHIFTS:
+                pairs = bits & (bits >> shift)
+                if pairs & (pairs >> (2 * shift)):
+                    winners.append(player)
+                    break
+        if len(winners) < 2:
+            return winners[0] if winners else EMPTY
+        # Manually constructed boards can have two winners. Keep scan order.
         for row in range(ROWS):
             for col in range(COLS):
                 player = self.at(row, col)
                 if player == EMPTY:
                     continue
-                for d_row, d_col in directions:
-                    end_row = row + (CONNECT - 1) * d_row
-                    end_col = col + (CONNECT - 1) * d_col
-                    if not (0 <= end_row < ROWS and 0 <= end_col < COLS):
-                        continue
-                    if all(
-                        self.at(row + step * d_row, col + step * d_col) == player
-                        for step in range(1, CONNECT)
-                    ):
+                for dr, dc in ((1, 0), (0, 1), (1, 1), (1, -1)):
+                    if (0 <= row + 3 * dr < ROWS and 0 <= col + 3 * dc < COLS
+                            and all(self.at(row + i * dr, col + i * dc) == player for i in range(1, 4))):
                         return player
         return EMPTY
 
@@ -101,4 +115,3 @@ class Board:
         ]
         lines.append(" ".join(str(col + 1) for col in range(COLS)))
         return "\n".join(lines)
-
