@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from typing import Callable
 
 from .agents import QLearningAgent
 from .game import Board, EMPTY, PLAYER_ONE
@@ -44,6 +45,8 @@ def train_self_play(
     epsilon_end: float = 0.05,
     decay_fraction: float = 0.6,
     log_every: int = 1000,
+    checkpoints: tuple[int, ...] = (),
+    on_checkpoint: Callable[[int], None] | None = None,
 ) -> list[TrainingMetric]:
     """Train one shared Q-table from both player perspectives.
 
@@ -59,6 +62,9 @@ def train_self_play(
 
     metrics: list[TrainingMetric] = []
     window_p1 = window_p2 = window_draws = window_moves = window_games = 0
+
+    if on_checkpoint is not None and 0 in checkpoints:
+        on_checkpoint(0)
 
     for episode in range(1, episodes + 1):
         agent.epsilon = epsilon_at(
@@ -123,6 +129,8 @@ def train_self_play(
             )
             window_p1 = window_p2 = window_draws = window_moves = window_games = 0
 
+        if on_checkpoint is not None and episode in checkpoints:
+            on_checkpoint(episode)
+
     agent.epsilon = epsilon_end
     return metrics
-
