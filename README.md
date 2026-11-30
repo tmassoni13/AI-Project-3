@@ -17,6 +17,13 @@ learning stability?
 
 ## Verify
 
+```bash
+python -m pip install -e '.[experiment]'
+```
+
+The experiment extra installs Matplotlib for plots. The runner can write CSVs
+without it.
+
 ```powershell
 python -m unittest discover -s tests -v
 ```
@@ -45,12 +52,21 @@ Run the planned comparison (start with `--quick` as a smoke test):
 
 ```powershell
 python -m connect4_ai.experiment --quick
-python -m connect4_ai.experiment --episodes 50000 --seeds 7 21 42
+python -m connect4_ai.experiment --episodes 50000 --seeds 7 21 42 --workers 4
 ```
 
 Outputs are written to a timestamped directory under `results/`. Each run saves
 its configuration, episode-level training metrics, evaluation games, aggregate
 statistics, trained Q-tables, and plots when Matplotlib is installed.
+
+The full run evaluates each model at 0, 10,000, 25,000, and 50,000 episodes.
+It writes counts by model and opponent to `checkpoint_summary.csv` and puts
+individual games from the final checkpoint in `evaluation_games.csv`.
+The full-run checkpoint counts can be compared with the
+[CSV used in the report](docs/checkpoint_summary.csv). Evaluation uses separate
+seeded random number generators so the checkpoints do not change training.
+Use fewer workers on machines with less memory. Worker count does not affect
+the seeded results.
 
 ## Experimental design
 
